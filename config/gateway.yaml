@@ -1,0 +1,66 @@
+# Gateway configuration: providers, model prices, routes and teams.
+# Prices are EXAMPLE values in USD per 1M tokens. Check each provider's current
+# pricing before relying on the cost numbers.
+
+providers:
+  openai:
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY      # provider is skipped when this env var is empty
+    timeout_s: 20
+  anthropic:
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+    timeout_s: 20
+  ollama:
+    base_url: http://localhost:11434
+    base_url_env: OLLAMA_BASE_URL    # set to enable, e.g. http://ollama:11434
+    timeout_s: 60
+  mock:
+    latency_ms: 120
+    failure_rate: 0.0
+  flaky:                             # a second mock that fails often, to show fallbacks with no API keys
+    type: mock
+    latency_ms: 250
+    failure_rate: 0.35
+
+models:
+  openai/gpt-4o-mini:          { input: 0.15, output: 0.60 }
+  openai/gpt-4o:               { input: 2.50, output: 10.00 }
+  anthropic/claude-haiku-5-5:  { input: 1.00, output: 5.00 }
+  anthropic/claude-sonnet-5-5: { input: 3.00, output: 15.00 }
+  ollama/llama3.2:             { input: 0, output: 0 }
+  mock/echo:                   { input: 0.50, output: 1.50 }   # priced so budgets are visible in the demo
+  flaky/echo:                  { input: 0.20, output: 0.80 }
+
+# A route is an ordered list of targets. The gateway tries them in order and
+# falls back to the next one on timeouts, rate limits, 5xx and connection errors.
+routes:
+  chat-fast:  [openai/gpt-4o-mini, anthropic/claude-haiku-5-5, ollama/llama3.2, mock/echo]
+  chat-smart: [anthropic/claude-sonnet-5-5, openai/gpt-4o, mock/echo]
+  local-only: [ollama/llama3.2, mock/echo]
+  demo:       [flaky/echo, mock/echo]     # works with no keys: watch fallbacks and the breaker
+
+circuit_breaker:
+  failure_threshold: 3      # consecutive failures that open the circuit
+  cooldown_s: 30            # how long an open circuit skips the target
+
+# API keys are stored only as SHA-256 hashes. The plaintext demo keys are in the README.
+teams:
+  - name: search
+    key_sha256: 9f09603e0563306f1dd8d14a30c90ddb10c0d3411060464c07d145f65b781ead
+    monthly_budget_usd: 50
+    requests_per_minute: 120
+    tokens_per_minute: 60000
+    routes: [chat-fast, chat-smart, demo]
+  - name: support
+    key_sha256: b52f2b553628e0a74dcc6a5a9c3a29866eef999ed7c17b5d09abe48616067bd2
+    monthly_budget_usd: 10
+    requests_per_minute: 30
+    tokens_per_minute: 20000
+    routes: [chat-fast, local-only, demo]
+  - name: tiny
+    key_sha256: 77767ec4928b9cfc0a7bd4c0769763fdf1f211ae417e9091dc0dbc281aa693b6
+    monthly_budget_usd: 0.01
+    requests_per_minute: 5
+    tokens_per_minute: 2000
+    routes: [chat-fast, demo]
