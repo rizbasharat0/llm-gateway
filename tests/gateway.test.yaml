@@ -1,0 +1,32 @@
+# Test configuration: tiny limits so every rule can be hit quickly.
+providers:
+  openai: { base_url: https://openai.test/v1, api_key_env: TEST_OPENAI_KEY, timeout_s: 2 }
+  anthropic: { base_url: https://anthropic.test, api_key_env: TEST_ANTHROPIC_KEY, timeout_s: 2 }
+  ollama: { base_url_env: TEST_OLLAMA_URL, timeout_s: 2 }
+  mock: { latency_ms: 0, failure_rate: 0 }
+  flaky: { type: mock, latency_ms: 0, failure_rate: 1.0 }
+models:
+  openai/gpt-4o-mini: { input: 0.15, output: 0.60 }
+  anthropic/claude-haiku-5-5: { input: 1.00, output: 5.00 }
+  ollama/llama3.2: { input: 0, output: 0 }
+  mock/echo: { input: 0.50, output: 1.50 }
+  flaky/echo: { input: 0.20, output: 0.80 }
+routes:
+  chat-fast: [openai/gpt-4o-mini, anthropic/claude-haiku-5-5, mock/echo]
+  mock-only: [mock/echo]
+  secret: [mock/echo]
+  demo: [flaky/echo, mock/echo]
+circuit_breaker: { failure_threshold: 3, cooldown_s: 60 }
+teams:
+  - name: alpha
+    key_sha256: d1a9c70d19c81f247d9a6c57b2a6bb48212cc202e49a432e16025a9d5d3fa8d3
+    monthly_budget_usd: 100
+    requests_per_minute: 1000
+    tokens_per_minute: 1000000
+    routes: [chat-fast, mock-only, demo]
+  - name: limited
+    key_sha256: e0ac9f765646514424135ea115416193c4f5d0e334d1a39ed854195058eeadb0
+    monthly_budget_usd: 0.002
+    requests_per_minute: 3
+    tokens_per_minute: 600
+    routes: [mock-only]
