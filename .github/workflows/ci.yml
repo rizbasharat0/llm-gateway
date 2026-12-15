@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t llm-gateway .
+      - name: Smoke-test the image against a real Redis
+        run: |
+          docker network create gw
+          docker run -d --name redis --network gw redis:7-alpine
+          docker run -d --name gateway --network gw -p 8000:8000 -e REDIS_URL=redis://redis:6379/0 llm-gateway
+          for i in $(seq 1 30); do curl -fs localhost:8000/healthz && break; sleep 1; done
+          curl -fs localhost:8000/v1/chat/completions \
+            -H 'Authorization: Bearer gk_demo_search_7f3a9c' -H 'content-type: application/json' \
+            -d '{"model":"demo","messages":[{"role":"user","content":"ping"}]}' | grep -q chat.completion
+          docker logs gateway | tail -5
